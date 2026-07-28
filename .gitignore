@@ -1,0 +1,25 @@
+*.iml
+.gradle
+/local.properties
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+
+# Android Binaries (Oversized for GitHub)
+app/libs/*.aar
+app/libs/**/*.so
+app/libs/debug_aar/
+
+# Cerbero Build Artifacts (Keep the repository lean)
+wpe-android-cerbero/build/
+wpe-android-cerbero/dist/
+wpe-android-cerbero/sources/
+*.cache
+*.log
+
+# IDE and Meta
+.idea/
+.artifacts/
+.kotlin/

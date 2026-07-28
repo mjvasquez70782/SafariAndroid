@@ -1,0 +1,50 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+import glob
+import shutil
+from pathlib import PurePath
+
+class Recipe(recipe.Recipe):
+    name = 'meson'
+    version = '1.3.1'
+    licenses = [License.Apachev2]
+    btype = BuildType.CUSTOM
+
+    meson_commit = os.environ.get('MESON_COMMIT')
+    if meson_commit:
+        stype = SourceType.GIT
+        remotes = {'origin': 'https://github.com/mesonbuild/meson.git'}
+        commit = meson_commit
+    else:
+        stype = SourceType.TARBALL
+        url = 'https://github.com/mesonbuild/meson/releases/download/%(version)s/meson-%(version)s.tar.gz'
+        tarball_checksum = '6020568bdede1643d4fb41e28215be38eff5d52da28ac7d125457c59e0032ad7'
+
+    files_bin = ['bin/meson']
+    files_python = []
+
+    patches = [
+        f'{name}/0001-nasm-Add-mms-bitfields-to-the-list-of-ignored-flags.patch'
+    ]
+
+    async def install(self):
+        # setup.py barfs if using posix paths on Windows
+        if self.config.platform == Platform.WINDOWS:
+            prefix = str(PurePath(self.config.prefix))
+        else:
+            prefix = self.config.prefix
+        python_exe = os.path.join(self.config.build_tools_prefix, 'bin', 'python')
+        await shell.async_call([python_exe, '-m', 'pip', 'install', '--prefix', prefix, '.'],
+                               cmd_dir=self.build_dir, env=self.env, logfile=self.logfile)
+        if self.config.platform == Platform.WINDOWS:
+            # Python insists on using Scripts instead of bin on Windows for
+            # scripts. Insist back, and use bin again.
+            scriptsdir = os.path.join(prefix, 'Scripts')
+            bindir = os.path.join(prefix, 'bin')
+            os.makedirs(bindir, exist_ok=True)
+            for f in glob.glob('*', root_dir=scriptsdir):
+                tof = os.path.join(bindir, f)
+                if os.path.isfile(tof):
+                    os.remove(tof)
+                shutil.move(os.path.join(scriptsdir, f), tof)
+            os.rmdir(scriptsdir)

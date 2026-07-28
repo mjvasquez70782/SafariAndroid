@@ -1,0 +1,57 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+import os
+class Recipe(recipe.Recipe):
+    name = 'wpewebkit'
+    btype = BuildType.CMAKE
+    stype = SourceType.GIT
+    remotes = {'origin' : 'git@github.com:WebKit/WebKit.git'}
+    git_clone_depth = 1
+    version = 'git'
+    commit = 'e9ba1c28e0567333b945e857e56c451268661409'
+    deps = ['icu', 'freetype', 'gettext', 'gstreamer-1.0', 'gst-plugins-base-1.0', 'gst-plugins-good-1.0', 'gst-plugins-bad-1.0', 'harfbuzz', 'libepoxy', 'libgcrypt', 'libjpeg-turbo', 'libpng', 'libsoup', 'libtasn1', 'libxslt', 'libwebp', 'libwpe', 'openjpeg', 'openxr']
+
+    # OPTIMIZATION: USE_UNIFIED_SOURCES=ON is faster, but if you hit memory issues, set to OFF.
+    # 16KB ALIGNMENT: Added -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON for NDK r27 support.
+    configure_options = '-DPORT=WPE -DUSE_GSTREAMER_GL=ON -DUSE_WOFF2=OFF -DENABLE_DOCUMENTATION=OFF -DENABLE_INTROSPECTION=OFF -DENABLE_JOURNALD_LOG=OFF -DENABLE_BUBBLEWRAP_SANDBOX=OFF -DENABLE_SPEECH_SYNTHESIS=OFF -DENABLE_SPELLCHECK=OFF -DENABLE_WEBXR=ON -DENABLE_WEBXR_LAYERS=ON -DENABLE_WEBXR_HIT_TEST=ON -DUSE_ATK=OFF -DUSE_LCMS=OFF -DUSE_AVIF=OFF -DUSE_GBM=OFF -DUSE_LIBHYPHEN=OFF -DUSE_LIBDRM=OFF -DUSE_JPEGXL=OFF -DUSE_LIBBACKTRACE=OFF -DUSE_SKIA_OPENTYPE_SVG=OFF -DUSE_SYSPROF_CAPTURE=OFF -DENABLE_WEBDRIVER=ON -DENABLE_WPE_PLATFORM=ON -DENABLE_WPE_PLATFORM_DRM=OFF -DENABLE_WPE_PLATFORM_WAYLAND=OFF -DENABLE_WPE_PLATFORM_HEADLESS=ON -DENABLE_SWIFT_DEMO_URI_SCHEME=OFF -DENABLE_BACK_FORWARD_LIST_SWIFT=OFF -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DUSE_UNIFIED_SOURCES=ON -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+
+    cmake_generator = 'ninja'
+    patches = ['wpewebkit/0001-WPE-Decouple-touch-driven-scrolling-unconditionally.patch']
+    files_libs = ['libWPEWebKit-2.0', 'libWPEWebDriver']
+    files_misc = ['lib/wpe-webkit-2.0/injected-bundle/libWPEInjectedBundle.so']
+    files_shared = ['share/wpe-webkit-2.0/inspector.gresource']
+    files_devel = ['include/wpe-webkit-2.0', 'lib/pkgconfig/wpe-webkit-2.0.pc']
+    files_libexec = ['libexec/wpe-webkit-2.0/WPENetworkProcess', 'libexec/wpe-webkit-2.0/WPEWebProcess']
+
+    async def configure(self):
+        src_dir = os.path.dirname(self.build_dir)
+        # Fix for Android-specific CMake errors...
+        sdk_cmake = os.path.join(src_dir, "Source/cmake/WebKitXcodeSDK.cmake")
+        if os.path.exists(sdk_cmake):
+            with open(sdk_cmake, 'r') as f: c = f.read()
+            if "if (ANDROID)" not in c:
+                with open(sdk_cmake, 'w') as f: f.write("if (ANDROID)\n    return()\nendif ()\n" + c)
+
+        # Security/Storage patch for NetworkCache
+        target = os.path.join(src_dir, "Source/WebKit/NetworkProcess/cache/NetworkCacheBlobStorage.cpp")
+        if os.path.exists(target):
+            import subprocess
+            subprocess.run(['sed', '-i', r's/if (!FileSystem::hardLink(blobPath, path))/if (!FileSystem::hardLink(blobPath, path) && !FileSystem::copyFile(blobPath, path))/g', target])
+
+        await super().configure()
+
+    def prepare(self):
+        from os import path
+        glib_compile_resources_path = path.join(self.config.build_tools_prefix, 'bin', 'glib-compile-resources')
+        self.configure_options += f' -DICU_ROOT={self.config.prefix} -DZLIB_ROOT={self.config.prefix} -DFREETYPE_LIBRARY={self.config.prefix}/lib/libfreetype.so -DFREETYPE_INCLUDE_DIR_ft2build={self.config.prefix}/include/freetype2 -DFREETYPE_INCLUDE_DIR_freetype2={self.config.prefix}/include/freetype2 -DGLIB_COMPILE_RESOURCES_EXECUTABLE={glib_compile_resources_path} -DJPEG_LIBRARY={self.config.prefix}/lib/libjpeg.so -DJPEG_INCLUDE_DIR={self.config.prefix}/include -DPNG_LIBRARY={self.config.prefix}/lib/libpng.so -DPNG_INCLUDE_DIR={self.config.prefix}/include '
+
+        # 16KB ALIGNMENT: Force max-page-size in the linker for Android 15/17 compatibility
+        self.append_env('LDFLAGS', '-Wl,-z,max-page-size=16384')
+
+        # RAM OPTIMIZATION: Disable debug symbols (-g0) to prevent OOM linking errors
+        self.append_env('CXXFLAGS', '-DXR_USE_GRAPHICS_API_OPENGL_ES -g0')
+
+        if self.config.target_platform == Platform.ANDROID:
+            arch = self.config.target_arch
+            if arch == Architecture.ARMv7: arch = 'arm'
+            self.configure_options += f' -DCMAKE_SYSTEM_PROCESSOR={arch} -DANDROID=1'
+            self.append_env('CXXFLAGS', '-DXR_USE_PLATFORM_ANDROID')

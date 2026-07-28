@@ -1,0 +1,147 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+class Recipe(recipe.Recipe):
+    name = 'wpewebkit'
+    btype = BuildType.CMAKE
+    stype = SourceType.GIT
+    remotes = {'origin' : 'https://github.com/WebKit/WebKit.git'}
+    partial_clone = True
+    version = 'git' #use just 'git' for individual commits or the version string for release tags
+    commit = 'e9ba1c2'
+
+    wpewebkit_commit = os.environ.get('WPEWEBKIT_COMMIT')
+    if wpewebkit_commit:
+        version = 'git'
+        commit = wpewebkit_commit
+
+    deps = [
+        'icu',
+        'freetype',
+        'gettext',
+        'gstreamer-1.0',
+        'gst-plugins-base-1.0',
+        'gst-plugins-good-1.0',
+        'gst-plugins-bad-1.0',
+        'harfbuzz',
+        'libepoxy',
+        'libgcrypt',
+        'libjpeg-turbo',
+        'libpng',
+        'libsoup',
+        'libtasn1',
+        'libxslt',
+        'libwebp',
+        'libwpe',
+        'openjpeg',
+        'openxr',
+    ]
+    # FIXME: support accessibility, woff2, hyphenation
+    #
+    # FIXME: CMAKE_DISABLE_PRECOMPILE_HEADERS=ON: workaround for the
+    # chained-PCH subtargets introduced upstream in 312994@main and
+    # 312995@main ("specialized prefix headers in JSC JIT / WebCore JS
+    # Bindings" and "specialized prefix headers in WebCore and
+    # WebKit"). On the Android NDK r27 cross-build, we need to work in
+    # proper fix for this.
+    configure_options = '\
+        -DPORT=WPE \
+        -DUSE_GSTREAMER_GL=ON \
+        -DUSE_WOFF2=OFF \
+        -DENABLE_DOCUMENTATION=OFF \
+        -DENABLE_INTROSPECTION=OFF \
+        -DENABLE_JOURNALD_LOG=OFF \
+        -DENABLE_BUBBLEWRAP_SANDBOX=OFF \
+        -DENABLE_SPEECH_SYNTHESIS=OFF \
+        -DENABLE_SPELLCHECK=OFF \
+        -DENABLE_WEBXR=ON \
+        -DENABLE_WEBXR_LAYERS=ON \
+        -DENABLE_WEBXR_HIT_TEST=ON \
+        -DUSE_ATK=OFF \
+        -DUSE_LCMS=OFF \
+        -DUSE_AVIF=OFF \
+        -DUSE_GBM=OFF \
+        -DUSE_LIBHYPHEN=OFF \
+        -DUSE_LIBDRM=OFF \
+        -DUSE_JPEGXL=OFF \
+        -DUSE_LIBBACKTRACE=OFF \
+        -DUSE_SKIA_OPENTYPE_SVG=OFF \
+        -DUSE_SYSPROF_CAPTURE=OFF \
+        -DENABLE_WEBDRIVER=ON \
+        -DENABLE_WPE_PLATFORM=ON \
+        -DENABLE_WPE_PLATFORM_DRM=OFF \
+        -DENABLE_WPE_PLATFORM_WAYLAND=OFF \
+        -DENABLE_WPE_PLATFORM_HEADLESS=ON \
+        -DENABLE_SWIFT_DEMO_URI_SCHEME=OFF \
+        -DENABLE_BACK_FORWARD_LIST_SWIFT=OFF \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+    '
+    cmake_generator = 'ninja'
+
+    patches = [
+        'wpewebkit/0001-WPE-Decouple-touch-driven-scrolling-unconditionally.patch',
+    ]
+
+    files_libs = [
+        'libWPEWebKit-2.0',
+        'libWPEWebDriver'
+    ]
+
+    files_misc = [
+        'lib/wpe-webkit-2.0/injected-bundle/libWPEInjectedBundle.so'
+    ]
+
+    files_shared = [
+        'share/wpe-webkit-2.0/inspector.gresource',
+    ]
+
+    files_devel = [
+        'include/wpe-webkit-2.0',
+        'lib/pkgconfig/wpe-webkit-2.0.pc',
+        'lib/pkgconfig/wpe-web-process-extension-2.0.pc',
+        'lib/pkgconfig/wpe-platform-2.0.pc',
+        'lib/pkgconfig/wpe-platform-headless-2.0.pc',
+    ]
+
+    files_libexec = [
+        'libexec/wpe-webkit-2.0/WPENetworkProcess',
+        'libexec/wpe-webkit-2.0/WPEWebProcess',
+    ]
+
+    def post_extract(self):
+        # 1. Bypass Apple SDK check in main CMakeLists
+        shell.call('sed -i "" "s/if (CMAKE_HOST_SYSTEM_NAME STREQUAL \"Darwin\")/if (FALSE)/g" CMakeLists.txt', self.config_src_dir)
+        # 2. Fix Hardlink fallback for Android (Missing icons fix)
+        target = os.path.join(self.config_src_dir, "Source/WebKit/NetworkProcess/cache/NetworkCacheBlobStorage.cpp")
+        shell.call('sed -i "" "s/if (!FileSystem::hardLink(blobPath, path))/if (!FileSystem::hardLink(blobPath, path)) { if (!FileSystem::copyFile(blobPath, path))/g" ' + target)
+        shell.call('sed -i "" "s/WTFLogAlways(\"Failed to create hard link/WTFLogAlways(\"Failed to copy\/link/g" ' + target)
+
+    def prepare(self):
+        from os import path
+        glib_compile_resources_path = \
+            path.join(self.config.build_tools_prefix, 'bin', 'glib-compile-resources')
+        self.configure_options += f' \
+            -DICU_ROOT={self.config.prefix} \
+            -DZLIB_ROOT={self.config.prefix} \
+            -DFREETYPE_LIBRARY={self.config.prefix}/lib/libfreetype.so \
+            -DFREETYPE_INCLUDE_DIR_ft2build={self.config.prefix}/include/freetype2 \
+            -DFREETYPE_INCLUDE_DIR_freetype2={self.config.prefix}/include/freetype2 \
+            -DGLIB_COMPILE_RESOURCES_EXECUTABLE={glib_compile_resources_path} \
+            -DJPEG_LIBRARY={self.config.prefix}/lib/libjpeg.so \
+            -DJPEG_INCLUDE_DIR={self.config.prefix}/include \
+            -DPNG_LIBRARY={self.config.prefix}/lib/libpng.so \
+            -DPNG_INCLUDE_DIR={self.config.prefix}/include \
+            '
+        self.append_env('CXXFLAGS', '-DXR_USE_GRAPHICS_API_OPENGL_ES')
+        if self.config.target_platform in (Platform.ANDROID):
+            arch_src_name = self.config.target_arch
+            if self.config.target_arch == Architecture.ARMv7:
+                arch_src_name = 'arm'
+            self.configure_options += ' -DCMAKE_SYSTEM_PROCESSOR=' + arch_src_name
+            self.configure_options += ' -DANDROID=1'
+            self.append_env('CXXFLAGS', '-DXR_USE_PLATFORM_ANDROID')
+            # Placeholder to allow enabling debug externally
+            self.append_env('WEBKIT_DEBUG', '')
+        else:
+            self.append_env('LDFLAGS', '-lrt')
+            self.configure_options += ' -DCMAKE_SYSTEM_PROCESSOR=' + self.config.target_arch

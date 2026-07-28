@@ -1,0 +1,13 @@
+import os
+from cerbero.config import Platform, Architecture, Distro, DistroVersion
+
+target_platform = Platform.ANDROID
+target_distro = Distro.ANDROID
+target_distro_version = DistroVersion.ANDROID_S
+target_arch = Architecture.ARM64
+
+# Use local Homebrew NDK 29
+toolchain_prefix = "/opt/homebrew/Caskroom/android-ndk/29/AndroidNDK14206865.app/Contents/NDK"
+
+# Force 16KB page alignment for Android 15 compatibility
+extra_ldflags = locals().get('extra_ldflags', '') + ' -Wl,-z,max-page-size=16384'

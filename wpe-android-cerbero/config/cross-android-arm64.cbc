@@ -1,0 +1,26 @@
+import os
+from cerbero.config import Platform, Architecture, Distro, DistroVersion
+from cerbero.utils import shell
+import cerbero.utils.messages as m
+
+target_platform = Platform.ANDROID
+target_distro = Distro.ANDROID
+# Use API 33 as the base for Cerbero's internal logic
+target_distro_version = DistroVersion.ANDROID_TIRAMISU
+target_arch = Architecture.ARM64
+
+num_of_cpus = 3
+allow_parallel_build = True
+home_dir = '/home/mjvasquez.guest/cerbero-build'
+git_partial_clone = True
+system_build_tools = ['ninja', 'cmake', 'meson', 'pkg-config', 'm4', 'gperf', 'bison', 'flex']
+
+# MONKEY-PATCH: Fix WebKit fetch stall and handle Full Hash requirements
+import cerbero.utils.git as git
+async def fast_fetch(git_dir, fail=True, logfile=None):
+    m.message(f"Custom Fast-Fetch for {git_dir}")
+    full_hash = 'e9ba1c28e0567333b945e857e56c451268661409'
+    cmd = ['git', 'fetch', '--depth', '1', 'origin', full_hash]
+    return await shell.async_call(cmd, cmd_dir=git_dir, fail=fail, logfile=logfile, cpu_bound=False)
+
+git.fetch = fast_fetch
